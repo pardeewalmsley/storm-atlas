@@ -1,20 +1,23 @@
 from __future__ import annotations
-import argparse, json, os, sys
+import argparse
 from .analyse import analyse
 from .export import write_web_data
-
-
-def _names(path):
-    return json.load(open(path)) if path and os.path.exists(path) else None
+from . import naming as nm
 
 
 def _finish(scene, args, source):
-    storms = analyse(scene, names=_names(args.names))
-    m = write_web_data(scene, storms, args.out, stride=args.stride, source=source)
-    print(f"wrote {args.out}: {len(m['times'])} steps, {len(storms)} storms "
-          f"({sum(s['bomb'] for s in storms)} bomb)")
+    cfg = nm.load_config(args.names)
+    storms = analyse(scene, names=cfg)
+    named = [s for s in storms if s["name"]]
+    taken = {n.lower() for n in cfg["used"]} | {n["name"].lower() for n in cfg["anchors"]} | {s["name"].lower() for s in named}
+    meta = dict(group=nm.GROUP, season=cfg["season"], used=cfg["used"],
+                next=[n for n in cfg["list"] if n.lower() not in taken][:3],
+                rule=dict(near_land_km=nm.NEAR_LAND_KM, wind_kmh=nm.NEAR_LAND_WIND_KMH))
+    m = write_web_data(scene, storms, args.out, stride=args.stride, source=source, naming=meta)
+    print(f"wrote {args.out}: {len(m['times'])} steps, {len(storms)} lows tracked, {len(named)} named or likely named")
     for s in storms:
-        print(f"  {s['id']} {s['start']:%d %b %H}Z-{s['end']:%d %b %H}Z  min {s['min_p']:.0f} hPa  "
+        tag = f"{s['name']}{'?' if s['name_status'] == 'provisional' else ''}" if s["name"] else "-"
+        print(f"  {s['id']} {tag:10} {s['start']:%d %b %H}Z-{s['end']:%d %b %H}Z  min {s['min_p']:.0f} hPa  "
               f"wind {s['max_wind_kmh']} km/h  bomb={s['bomb']}")
 
 
@@ -25,7 +28,7 @@ def main(argv=None):
     def common(p):
         p.add_argument("--out", default="../web/data")
         p.add_argument("--stride", type=int, default=1, help="decimate exported grids (2 turns 0.25 deg into 0.5)")
-        p.add_argument("--names", default=None, help="optional names.json with naming anchors")
+        p.add_argument("--names", default="../names.json", help="names.json: name list, names already used, naming anchors")
 
     d = sub.add_parser("demo", help="synthetic storms, no network needed")
     common(d)

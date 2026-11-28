@@ -14,9 +14,10 @@ DEFAULT_STORMS = [
     # explosive deepener: ~30 hPa in 24 h around hour 48-72, rapid track toward Iceland
     dict(name="S1-bomb", waypoints=[(-6, -72, 36), (24, -52, 43), (48, -34, 52), (72, -18, 59), (110, 2, 65), (144, 14, 68)],
          depth=48, t_peak=60, width_h=24, radius_km=600),
-    # ordinary storm on a mid-Atlantic track, starts later
+    # strong (not explosive) storm that ends up passing north of Ireland into Scotland: the one
+    # demo storm that meets the UK/Ireland/Netherlands naming rule (strong wind within 300 km)
     dict(name="S2", waypoints=[(30, -70, 42), (70, -45, 47), (110, -20, 53), (144, 0, 57)],
-         depth=24, t_peak=90, width_h=50, radius_km=550),
+         depth=44, t_peak=112, width_h=60, radius_km=550),
     # southern, slow-deepening system crossing toward Iberia/France
     dict(name="S3", waypoints=[(0, -28, 38), (40, -12, 44), (80, 6, 50), (110, 20, 54)],
          depth=22, t_peak=50, width_h=45, radius_km=500),

@@ -7,7 +7,7 @@ A zoom.earth-style map for **extratropical** North Atlantic storms, built on fre
   links them into tracks, measures peak wind/waves and 24 h deepening (explosive "bomb" flag, ≥24 hPa/24 h scaled to 60°N),
   and writes `web/data/manifest.json` plus three small binary grids (MSLP, 10 m wind, wave height).
 * **web/** (Leaflet, no build step): isobars with labels, wind or wave raster, L markers, forecast tracks, time slider
-  (play, ←/→, space), storm panel with an **Episode data** block (name, dates, max wind, min pressure, ready for a title card),
+  (play, ←/→, space), storm panel showing only named or likely-named storms, with an **Episode data** block (name, dates, max wind, min pressure, ready for a title card),
   units switch, base maps (offline land / light / NASA GIBS satellite), URL-shareable state.
 
 > **Important.** Tracks are *model-derived*: automatically detected pressure minima in forecast data. They are **not**
@@ -30,11 +30,20 @@ cd ../web && python -m http.server 8000                # open http://localhost:8
 
 Local GRIB2 files: `python -m stormatlas process file1.grib2 file2.grib2 --out ../web/data`.
 
-## Naming storms
-The tracker numbers lows L01, L02… per run (numbers change between runs). To attach official names
-(Met Office / DWD / KNMI names), copy `names.example.json` to `names.json` and list an anchor point per storm
-(approximate position and time); it is attached to the nearest track within 500 km / 12 h. Pass `--names names.json`.
-You can also type a name into the panel; it updates the episode block.
+## Named storms only
+The map shows only storms with a name from the **UK / Ireland / Netherlands** list (Met Office, Met Éireann, KNMI).
+All lows are still detected and written to the manifest; the web app hides the unnamed ones.
+
+* **Official names**: add an anchor per named storm (approximate position and time) under `anchors` in `names.json`.
+  It attaches to the nearest track within 500 km / 12 h.
+* **Provisional names**: a storm that is not named yet but meets the rule gets the next unused name on the list,
+  shown with a `?` and a PROVISIONAL badge. Rule (in `pipeline/stormatlas/naming.py`): peak 10 m wind (within 500 km
+  of the centre) of at least 90 km/h while the centre is within 300 km of the UK, Ireland or the Netherlands.
+  The services actually name storms by expected impact (amber/red warnings), so this is an approximation, and the
+  real name may differ.
+* **Keep `names.json` up to date**: move each name to `used` once the services have given it (Austen and Boelo so far
+  in 2026/27), and replace `list` at the start of each season. The CLI reads `../names.json` by default
+  (`--names` to change it); `names.example.json` shows an anchor.
 
 ## Automatic updates and hosting (free)
 `.github/workflows/update.yml` runs twice a day, tests, fetches the new forecast and publishes `web/` to GitHub Pages.
@@ -42,7 +51,7 @@ Enable *Settings → Pages → Source: GitHub Actions*.
 
 ## Tests
 ```bash
-cd pipeline && pytest -q                 # tracker, GRIB reader, exporter (14 tests)
+cd pipeline && pytest -q                 # tracker, naming, GRIB reader, exporter (19 tests)
 npm i playwright && node tests/e2e/smoke.js    # headless-browser smoke test of the UI
 ```
 

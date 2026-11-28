@@ -25,7 +25,7 @@ def decode(raw: np.ndarray, offset: float, scale: float) -> np.ndarray:
     return np.where(raw == MISSING, np.nan, v)
 
 
-def write_web_data(scene: Scene, storms: list[dict], out_dir: str, stride: int = 1, source: str = ""):
+def write_web_data(scene: Scene, storms: list[dict], out_dir: str, stride: int = 1, source: str = "", naming=None):
     os.makedirs(out_dir, exist_ok=True)
     lats, lons = scene.lats[::stride], scene.lons[::stride]
     files = {}
@@ -49,6 +49,7 @@ def write_web_data(scene: Scene, storms: list[dict], out_dir: str, stride: int =
                   dlon=float(lons[1] - lons[0]), ny=len(lats), nx=len(lons)),
         times=[iso(t) for t in scene.times],
         fields=files,
+        naming=naming,
         storms=[storm_to_json(s) for s in storms],
     )
     with open(os.path.join(out_dir, "manifest.json"), "w") as f:

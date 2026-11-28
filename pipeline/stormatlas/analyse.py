@@ -4,7 +4,8 @@ import json
 import numpy as np
 from .detect import find_lows
 from .track import link, filter_tracks, compute_deepening, local_max
-from .scene import Scene, haversine_km
+from .scene import Scene
+from .naming import load_config, assign_names
 
 BOMB_THRESHOLD = 24.0  # hPa fall in 24 h, scaled to 60N (1 Bergeron)
 
@@ -39,27 +40,8 @@ def analyse(scene: Scene, *, detect_kw=None, filter_kw=None, link_kw=None, names
     storms.sort(key=lambda s: s["start"])
     for i, s in enumerate(storms):
         s["id"] = f"L{i + 1:02d}"
-        s["name"] = None
-    if names:
-        apply_names(storms, names)
+    assign_names(storms, load_config(names))
     return storms
-
-
-def apply_names(storms, names, max_km=500.0, max_h=12.0):
-    """names: [{name, lat, lon, time(ISO)}] anchors; attach to the nearest track point."""
-    from datetime import datetime
-    for n in names:
-        t = datetime.fromisoformat(n["time"].replace("Z", "+00:00"))
-        best, bd = None, None
-        for s in storms:
-            for p in s["pts"]:
-                if abs((p.t - t).total_seconds()) / 3600.0 > max_h:
-                    continue
-                d = float(haversine_km(p.lat, p.lon, n["lat"], n["lon"]))
-                if d <= max_km and (bd is None or d < bd):
-                    best, bd = s, d
-        if best is not None:
-            best["name"] = n["name"]
 
 
 def iso(t):
@@ -69,7 +51,8 @@ def iso(t):
 def storm_to_json(s: dict) -> dict:
     r = lambda v, n=1: None if v is None else round(float(v), n)
     return dict(
-        id=s["id"], name=s["name"], start=iso(s["start"]), end=iso(s["end"]),
+        id=s["id"], name=s["name"], name_status=s.get("name_status"),
+        qualifies=iso(s["qualifies_time"]) if s.get("qualifies_time") else None, start=iso(s["start"]), end=iso(s["end"]),
         min_p=r(s["min_p"]), min_p_time=iso(s["min_p_time"]),
         max_wind_kmh=s["max_wind_kmh"], max_swh=r(s["max_swh"]),
         max_deepening=r(s["max_deepening"], 2), bomb=s["bomb"],

@@ -1,3 +1,9 @@
-[
-  {"name": "Storm Example", "lat": 55.0, "lon": -30.0, "time": "2026-11-14T12:00:00Z"}
-]
+{
+  "season": "2026/27",
+  "list": ["Austen", "Boelo", "Chloe", "Dano", "Evelyn", "Finn", "Gwendolyn", "Heather", "Ivy", "Jade", "Killian",
+           "Laoise", "Miriam", "Nicola", "Olaf", "Phelim", "Ruban", "Shaun", "Theo", "Vesna", "Wende"],
+  "used": ["Austen", "Boelo"],
+  "anchors": [
+    {"name": "Chloe", "lat": 55.0, "lon": -20.0, "time": "2026-11-29T12:00:00Z"}
+  ]
+}

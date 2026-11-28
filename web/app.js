@@ -239,14 +239,18 @@
   };
 
   // ---------- storms ----------
-  const storms = M.storms.map((s) => Object.assign({}, s, {
+  // Only storms that are officially named, or likely to be named (provisional), are shown.
+  const NAMING = M.naming || null;
+  const storms = M.storms.filter((s) => s.name).map((s) => Object.assign({}, s, {
     startD: new Date(s.start), endD: new Date(s.end),
     pts: s.points.map((p) => Object.assign({}, p, { d: new Date(p.t) })),
   }));
   const trackGroup = L.layerGroup().addTo(map);
   const markerGroup = L.layerGroup().addTo(map);
   const trackObjs = {};
-  const label = (s) => s.name || ('Low ' + s.id);
+  const isProv = (s) => s.name_status === 'provisional';
+  const label = (s) => isProv(s) ? s.name + '?' : (/^storm\b/i.test(s.name) ? s.name : 'Storm ' + s.name);
+  const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
   function buildTracks() {
     trackGroup.clearLayers();
@@ -279,7 +283,7 @@
       if (!p) continue;
       const cls = 'lmark' + (s.bomb ? ' bomb' : '') + (state.sel === s.id ? ' sel' : '');
       const icon = L.divIcon({ className: '', iconSize: [26, 26], iconAnchor: [13, 13],
-        html: `<div class="${cls}">L</div><div class="lval">${Math.round(p.p)}</div>` });
+        html: `<div class="${cls}">L</div><div class="lval">${esc(label(s))} · ${Math.round(p.p)}</div>` });
       L.marker([p.lat, p.lon], { icon, keyboard: false }).on('click', () => select(s.id)).addTo(markerGroup);
     }
     if (state.tracks) { if (!map.hasLayer(trackGroup)) trackGroup.addTo(map); } else map.removeLayer(trackGroup);
@@ -289,11 +293,15 @@
     const el = $('#storm-list');
     $('#storm-count').textContent = '(' + storms.length + ')';
     el.innerHTML = '';
-    if (!storms.length) { el.innerHTML = '<p style="color:var(--mute);font-size:13px">No closed lows detected in this forecast.</p>'; return; }
+    if (!storms.length) {
+      const nxt = NAMING && NAMING.next && NAMING.next.length ? ` The next name on the list is <b>${esc(NAMING.next[0])}</b>.` : '';
+      el.innerHTML = `<p class="empty">No storm in this forecast is named or likely to be named.${nxt}</p>`;
+      return;
+    }
     for (const s of storms) {
       const d = document.createElement('div');
       d.className = 'card'; d.dataset.id = s.id; d.tabIndex = 0;
-      d.innerHTML = `<b>${label(s)}${s.bomb ? '<span class="badge">BOMB</span>' : ''}<span class="badge live" hidden>ACTIVE</span></b>
+      d.innerHTML = `<b>${esc(label(s))}${isProv(s) ? '<span class="badge prov" title="Not named yet: meets the naming rule in this forecast">PROVISIONAL</span>' : ''}${s.bomb ? '<span class="badge bomb">BOMB</span>' : ''}<span class="badge live" hidden>ACTIVE</span></b>
         <span class="p">${Math.round(s.min_p)}<small> hPa</small></span>
         <span class="sub">${fmtDay(s.startD)} → ${fmtDay(s.endD)} · peak ${fmtWind(s.max_wind_kmh / 3.6)}</span>`;
       d.onclick = () => select(s.id);
@@ -311,7 +319,7 @@
   }
 
   function episodeText(s) {
-    const nm = (s.name || 'Low ' + s.id).toUpperCase();
+    const nm = label(s).toUpperCase() + (isProv(s) ? ' (PROVISIONAL NAME)' : '');
     const a = fmtDay(s.startD), b = fmtDay(s.endD);
     return `${nm}\nActive: ${a} – ${b}\nMax wind: ${s.max_wind_kmh} km/h\nMin pressure: ${Math.round(s.min_p)} hPa\n(${M.model}, model-derived)`;
   }
@@ -319,8 +327,13 @@
     const el = $('#detail'), s = storms.find((x) => x.id === state.sel);
     if (!s) { el.hidden = true; return; }
     el.hidden = false;
+    const rule = NAMING && NAMING.rule ? `peak wind ≥ ${fmtWind(NAMING.rule.wind_kmh / 3.6)} within ${NAMING.rule.near_land_km} km of the UK, Ireland or the Netherlands` : 'naming rule';
+    const status = isProv(s)
+      ? `Provisional: next name on the list. Meets the rule (${rule}) from ${s.qualifies ? fmtT(new Date(s.qualifies)) + ' UTC' : '?'}`
+      : 'Official name';
     el.innerHTML = `<h2>Selected storm</h2>
-      <input id="nm" placeholder="Name this storm (e.g. Storm Bert)" value="${s.name || ''}" aria-label="Storm name">
+      <input id="nm" placeholder="Storm name" value="${esc(s.name || '')}" aria-label="Storm name">
+      <p class="namestatus">${status}</p>
       <dl>
         <dt>Active (UTC)</dt><dd>${fmtT(s.startD)} → ${fmtT(s.endD)}</dd>
         <dt>Lowest pressure</dt><dd>${Math.round(s.min_p)} hPa · ${fmtT(new Date(s.min_p_time), { weekday: undefined })}</dd>
@@ -330,7 +343,7 @@
       </dl>
       <pre id="ep">${episodeText(s)}</pre>
       <button id="copy">Copy episode data</button>`;
-    $('#nm').oninput = (e) => { s.name = e.target.value.trim() || null; $('#ep').textContent = episodeText(s); renderList(); updateCards(); updateTracks(); };
+    $('#nm').oninput = (e) => { s.name = e.target.value.trim() || s.name; s.name_status = 'manual'; $('#ep').textContent = episodeText(s); renderList(); updateCards(); updateTracks(); };
     $('#copy').onclick = async () => {
       try { await navigator.clipboard.writeText($('#ep').textContent); $('#copy').textContent = 'Copied'; }
       catch (e) { const r = document.createRange(); r.selectNode($('#ep')); getSelection().removeAllRanges(); getSelection().addRange(r); $('#copy').textContent = 'Selected, press Ctrl+C'; }

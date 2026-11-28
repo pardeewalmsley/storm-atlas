@@ -5,7 +5,7 @@ const path = require('path');
 const assert = require('assert');
 const out = process.argv[2] || '.';
 (async () => {
-  const srv = spawn('python3', ['-m', 'http.server', '8765', '-d', path.join(__dirname, '../../web')], { stdio: 'ignore' });
+  const srv = spawn(process.platform === 'win32' ? 'python' : 'python3', ['-m', 'http.server', '8765', '-d', path.join(__dirname, '../../web')], { stdio: 'ignore' });
   await new Promise((r) => setTimeout(r, 800));
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 1 });
@@ -13,12 +13,13 @@ const out = process.argv[2] || '.';
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => { if (m.type() === 'error' && !/ERR_|Failed to load resource/.test(m.text())) errors.push(m.text()); });
   try {
-    await page.goto('http://localhost:8765/#t=24', { waitUntil: 'load' });
+    await page.goto('http://localhost:8765/#t=36', { waitUntil: 'load' });
     await page.waitForSelector('.card');
     await page.waitForTimeout(600);
     const n = await page.locator('.card').count();
-    assert.strictEqual(n, 4, 'expected 4 storm cards, got ' + n);
-    assert.strictEqual(await page.locator('.badge:not(.live)').count(), 1, 'exactly one bomb badge');
+    assert.strictEqual(n, 1, 'expected 1 named-storm card (demo storm S2), got ' + n);
+    assert.match(await page.locator('.card b').innerText(), /^Chloe\?/, 'provisional name shown');
+    assert.strictEqual(await page.locator('.badge.prov').count(), 1, 'provisional badge');
     // raster canvas has painted pixels
     const painted = await page.evaluate(() => {
       const c = document.querySelector('#map canvas'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
@@ -29,12 +30,13 @@ const out = process.argv[2] || '.';
     const seg = await page.evaluate(() => window.__atlas.contour(24, 1008).length);
     assert(seg > 40, 'no isobar segments');
     // markers + time slider
-    assert((await page.locator('.lmark').count()) >= 3, 'expected L markers at t=24');
+    assert.strictEqual(await page.locator('.lmark').count(), 1, 'expected one L marker at t=36');
+    assert.match(await page.locator('.lval').innerText(), /^Chloe\? · \d+$/);
     await page.screenshot({ path: path.join(out, 'shot-overview.png') });
     await page.locator('#slider').fill('30');
     assert.match(await page.locator('#timelabel').innerText(), /\+90 h/);
     // select the bomb storm
-    await page.locator('.card', { has: page.locator('.badge:not(.live)') }).click();
+    await page.locator('.card').click();
     await page.waitForSelector('#detail:not([hidden])');
     await page.fill('#nm', 'Storm Test');
     assert.match(await page.locator('#ep').innerText(), /^STORM TEST\nActive: .*\nMax wind: \d+ km\/h\nMin pressure: \d+ hPa/);
