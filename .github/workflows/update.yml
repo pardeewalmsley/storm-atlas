@@ -1,22 +1,65 @@
 name: Update storm data
 on:
   schedule:
-    - cron: "40 8,20 * * *"   # IFS 00z/12z open data is published ~7-8 h after the run
+    # GitHub often starts scheduled runs hours late or skips them, so check every hour. The "check"
+    # job takes a few seconds and only starts the full download when a newer ECMWF run (00z or 12z,
+    # published ~7-8 h after the run) is available than the one on the site.
+    - cron: "23 * * * *"
   workflow_dispatch:
+    inputs:
+      force:
+        description: "Rebuild even if the site already has the latest forecast"
+        type: boolean
+        default: false
 permissions:
   contents: read
   pages: write
   id-token: write
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false   # never cancel a deployment that is already under way
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      stale: ${{ steps.check.outputs.stale }}
+      live: ${{ steps.check.outputs.live }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - id: check
+        env:
+          SITE: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+          FORCE: ${{ inputs.force || false }}
+          PYTHONPATH: pipeline
+        run: |
+          python - <<'PY'
+          import json, os, urllib.request
+          from stormatlas.fetch import latest_cycle
+          want = latest_cycle().strftime("%Y-%m-%dT%H:%M:%SZ")
+          try:
+              req = urllib.request.Request(os.environ["SITE"] + "data/manifest.json", headers={"Cache-Control": "no-cache"})
+              with urllib.request.urlopen(req, timeout=30) as r:
+                  live = json.load(r).get("run") or ""
+          except Exception as e:
+              print(f"could not read the live manifest ({e}); rebuilding")
+              live = ""
+          stale = os.environ["FORCE"] == "true" or live < want
+          print(f"site has run {live or '?'}, latest expected run {want} -> {'update' if stale else 'nothing to do'}")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write(f"stale={'true' if stale else 'false'}\nlive={live}\n")
+          PY
+
   build:
+    needs: check
+    if: needs.check.outputs.stale == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment:
       name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      url: ${{ steps.deploy.outputs.page_url || steps.deploy2.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -30,7 +73,26 @@ jobs:
         run: |
           timeout 15m python -m stormatlas fetch --source ecmwf --stride 2 --out ../web/data --names ../names.json \
             || timeout 20m python -m stormatlas fetch --source aws --stride 2 --out ../web/data --names ../names.json
-      - uses: actions/upload-pages-artifact@v3
+      - name: Skip publishing if the download fell back to the run already online
+        id: newer
+        env:
+          LIVE: ${{ needs.check.outputs.live }}
+          FORCE: ${{ inputs.force || false }}
+        run: |
+          RUN=$(python -c "import json; print(json.load(open('web/data/manifest.json'))['run'])")
+          echo "downloaded run $RUN, site has ${LIVE:-?}"
+          if [ "$FORCE" = "true" ] || [[ "$RUN" > "$LIVE" ]]; then echo "publish=true" >> "$GITHUB_OUTPUT"; else echo "publish=false" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.newer.outputs.publish == 'true'
+        uses: actions/upload-pages-artifact@v3
         with: { path: web }
+      # Pages deployments sometimes fail on a temporary GitHub error ("Fetching artifact metadata
+      # failed"); wait a minute and try once more before giving up.
       - id: deploy
+        if: steps.newer.outputs.publish == 'true'
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+      - if: steps.newer.outputs.publish == 'true' && steps.deploy.outcome == 'failure'
+        run: sleep 60
+      - id: deploy2
+        if: steps.newer.outputs.publish == 'true' && steps.deploy.outcome == 'failure'
         uses: actions/deploy-pages@v4

@@ -7,7 +7,8 @@
   // ---------- data ----------
   let M;
   try {
-    M = await (await fetch('data/manifest.json')).json();
+    // Always ask the server whether the manifest changed (the browser may otherwise reuse a cached copy).
+    M = await (await fetch('data/manifest.json', { cache: 'no-cache' })).json();
   } catch (e) {
     document.body.insertAdjacentHTML('beforeend',
       '<div style="position:fixed;inset:0;display:grid;place-items:center;color:#fff;font:16px system-ui;text-align:center;padding:2rem">' +
@@ -19,7 +20,8 @@
   const NT = times.length;
   const fields = {};
   for (const [name, meta] of Object.entries(M.fields)) {
-    const buf = await (await fetch('data/' + meta.file)).arrayBuffer();
+    // ?v= ties each grid file to this manifest, so a cached grid from an older run is never mixed in.
+    const buf = await (await fetch('data/' + meta.file + '?v=' + encodeURIComponent(M.generated || ''))).arrayBuffer();
     fields[name] = Object.assign({ raw: new Uint16Array(buf) }, meta);
   }
   const plane = G.ny * G.nx;
